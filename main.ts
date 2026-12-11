@@ -1,52 +1,61 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// A phone at one percent is not dying quietly.
+// It is negotiating, bargaining, and begging for a charger.
+// This tiny program writes down the owner's side of that negotiation.
 
-// One line about the moment a phone hits 1%: the familiar panic routine
-// (dim the screen, murder every app, plead with it) undercut by the
-// self-defeating urge to keep waking it just to check it's still alive.
-const ENTRY_TEXT: string =
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+// The single deliverable line for this entry.
+// Kept as one literal so the exact wording is easy to audit.
+const ENTRY_LINE: string =
   "At 1%, I dim the screen, murder every app, whisper 'stay with me,' waking it every 10 seconds to check it's alive.";
 
-// Count Unicode code points, not UTF-16 code units, so characters outside
-// the BMP (e.g. emoji) count as one character each toward the 140 limit.
-const entryCharCount: number = [...ENTRY_TEXT].length;
+// The competition allows at most this many characters.
+const CHARACTER_LIMIT: number = 140;
 
-const validationProblems: string[] = [];
-
-if (entryCharCount < 1 || entryCharCount > 140) {
-  validationProblems.push(
-    `must be 1-140 characters (got ${entryCharCount})`,
-  );
+// Where the finished entry file should be placed.
+// The harness may point us at a folder through the environment;
+// otherwise the conventional output folder is used.
+function outputFolder(): string {
+  const fromEnvironment: string | undefined = process.env.MAKEFUN_OUTPUT_DIR;
+  if (fromEnvironment !== undefined && fromEnvironment.trim().length > 0) {
+    return resolve(fromEnvironment.trim());
+  }
+  return "/output";
 }
 
-if (ENTRY_TEXT.trim().length === 0) {
-  validationProblems.push("must not be only whitespace");
+// Fail loudly instead of writing a broken entry.
+// Every rule below mirrors a requirement of the one-line format.
+function checkEntry(candidate: string): void {
+  if (candidate.length === 0) {
+    throw new Error("The entry line must not be empty.");
+  }
+  if (candidate.length > CHARACTER_LIMIT) {
+    throw new Error(
+      `The entry line has ${candidate.length} characters; the limit is ${CHARACTER_LIMIT}.`,
+    );
+  }
+  if (candidate.includes("\n") || candidate.includes("\r")) {
+    throw new Error("The entry line must stay on a single line.");
+  }
+  if (candidate !== candidate.trim()) {
+    throw new Error("The entry line must not carry stray surrounding spaces.");
+  }
+  const finalCharacter: string = candidate.charAt(candidate.length - 1);
+  if (finalCharacter !== "." && finalCharacter !== "!" && finalCharacter !== "?") {
+    throw new Error("The entry line should end with sentence punctuation.");
+  }
 }
 
-if (ENTRY_TEXT !== ENTRY_TEXT.trim()) {
-  validationProblems.push("must not have leading or trailing whitespace");
+// Validate first, then create the destination folder if needed,
+// then write the line followed by one trailing newline.
+function main(): void {
+  checkEntry(ENTRY_LINE);
+  const folder: string = outputFolder();
+  mkdirSync(folder, { recursive: true });
+  const destination: string = join(folder, "entry.txt");
+  writeFileSync(destination, `${ENTRY_LINE}\n`, "utf8");
+  console.log(`Wrote ${ENTRY_LINE.length} characters to ${destination}`);
 }
 
-// Exactly one line: no line breaks anywhere in the entry.
-if (/[\r\n\u2028\u2029]/.test(ENTRY_TEXT)) {
-  validationProblems.push("must be exactly one line (no line breaks)");
-}
-
-// Reject control characters (including tab and DEL); they would corrupt
-// the single-line text output even though they are not line breaks.
-if (/[\u0000-\u001f\u007f-\u009f]/.test(ENTRY_TEXT)) {
-  validationProblems.push("must not contain control characters");
-}
-
-if (validationProblems.length > 0) {
-  console.error(`Invalid ENTRY_TEXT: ${validationProblems.join("; ")}.`);
-  process.exit(1);
-}
-
-const outputDir: string = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-mkdirSync(outputDir, { recursive: true });
-
-const outputPath: string = join(outputDir, "entry.txt");
-writeFileSync(outputPath, ENTRY_TEXT + "\n", "utf8");
-
-console.log(outputPath);
+main();
